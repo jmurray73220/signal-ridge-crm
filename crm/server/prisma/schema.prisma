@@ -490,7 +490,10 @@ model ReportTemplate {
 model WorkflowClient {
   id        String   @id @default(uuid())
   name      String
-  clientId  String? // Links to CRM Entity.id (soft reference; not FK to avoid coupling)
+  // Unique so a CRM client can never map to two workflow clients. Postgres
+  // treats NULLs as distinct, so internal workspaces (clientId=null) are
+  // unaffected and can still share the column.
+  clientId  String? @unique // Links to CRM Entity.id (soft reference; not FK to avoid coupling)
   // When true this is an internal Signal Ridge workspace (no CRM client),
   // not a customer engagement. UI groups these separately and the
   // AddClient flow lets internal entries be created without a CRM link.

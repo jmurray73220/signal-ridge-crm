@@ -115,10 +115,24 @@ function ClientsAdmin({ qc }: { qc: ReturnType<typeof useQueryClient> }) {
     setBackfilling(true);
     try {
       const result = await backfillClientsFromCrm();
-      if (result.created === 0) {
+      const adopted = result.adopted ?? 0;
+      const skipped = result.skipped ?? [];
+      const done: string[] = [];
+      if (result.created > 0) done.push(`created ${result.created}`);
+      if (adopted > 0) done.push(`linked ${adopted} existing`);
+
+      if (done.length === 0) {
         toast(`All ${result.alreadyExisted} CRM clients already linked.`);
       } else {
-        toast.success(`Created ${result.created} workflow client${result.created === 1 ? '' : 's'} from CRM.`);
+        toast.success(`Backfill: ${done.join(', ')}.`);
+      }
+      if (skipped.length > 0) {
+        toast.error(
+          `Skipped ${skipped.length}: ${skipped
+            .map((sk) => `${sk.name} (${sk.reason})`)
+            .join('; ')}`,
+          { duration: 8000 }
+        );
       }
       qc.invalidateQueries({ queryKey: ['clients'] });
     } catch (err: any) {

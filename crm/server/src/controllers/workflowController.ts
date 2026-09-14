@@ -6,6 +6,7 @@ import { softDelete } from '../services/audit';
 import { pdfBufferToText } from '../services/pdfText';
 import { AuthRequest } from '../types';
 import { assertClientAccess } from '../middleware/workflowAuth';
+import { findClientConflict } from '../services/workflowClients';
 import { isSamGovUrl, extractSamNoticeId, fetchSamOpportunity } from '../services/samGovOpportunity';
 
 // Max characters of opportunity text fed to Claude. claude-opus-4-8 has a 1M
@@ -99,11 +100,16 @@ export async function createClient(req: AuthRequest, res: Response) {
   if (!internal && !clientId) {
     return res.status(400).json({ error: 'clientId (CRM client) required unless isInternal=true' });
   }
+  const cleanName = String(name).trim();
+  const crmId = internal ? null : (clientId || null);
   try {
+    const conflict = await findClientConflict(cleanName, crmId);
+    if (conflict) return res.status(409).json({ error: conflict });
+
     const client = await prisma.workflowClient.create({
       data: {
-        name,
-        clientId: internal ? null : (clientId || null),
+        name: cleanName,
+        clientId: crmId,
         isInternal: internal,
       },
     });
@@ -117,36 +123,88 @@ export async function createClient(req: AuthRequest, res: Response) {
  * Create a WorkflowClient for every CRM Entity with entityType='Client' that
  * doesn't already have one (matched by WorkflowClient.clientId == Entity.id).
  * Idempotent — safe to re-run.
+ *
+ * Matching on clientId alone used to duplicate: a row created before the CRM
+ * link existed has clientId=null, so the backfill could not see it and made a
+ * second row with the same name. So an unlinked row whose name matches the CRM
+ * client is *adopted* (its clientId is filled in) rather than duplicated, and a
+ * collision with an internal workspace is skipped for an admin to resolve by
+ * hand — the backfill never creates a name that is already taken.
  */
 export async function backfillClientsFromCrm(_req: AuthRequest, res: Response) {
   try {
-    const [crmClients, existing] = await Promise.all([
+    const [crmClients, workflowClients] = await Promise.all([
       prisma.entity.findMany({
         where: { entityType: 'Client' },
         select: { id: true, name: true },
       }),
       prisma.workflowClient.findMany({
-        where: { clientId: { not: null } },
-        select: { clientId: true },
+        select: { id: true, name: true, clientId: true, isInternal: true },
       }),
     ]);
-    const existingIds = new Set(existing.map(e => e.clientId).filter((s): s is string => !!s));
-    const toCreate = crmClients.filter(c => !existingIds.has(c.id));
 
-    if (toCreate.length === 0) {
-      return res.json({ created: 0, alreadyExisted: crmClients.length, items: [] });
+    const linkedCrmIds = new Set(
+      workflowClients.map(c => c.clientId).filter((s): s is string => !!s)
+    );
+    const key = (n: string) => n.trim().toLowerCase();
+    // Rows that could absorb a CRM link, and names that are simply taken.
+    const adoptable = new Map(
+      workflowClients
+        .filter(c => !c.clientId && !c.isInternal)
+        .map(c => [key(c.name), c] as const)
+    );
+    const takenNames = new Map(workflowClients.map(c => [key(c.name), c] as const));
+
+    const created: Array<{ id: string; name: string; clientId: string | null }> = [];
+    const adopted: Array<{ id: string; name: string; clientId: string | null }> = [];
+    const skipped: Array<{ name: string; reason: string }> = [];
+    let alreadyExisted = 0;
+
+    for (const crm of crmClients) {
+      if (linkedCrmIds.has(crm.id)) {
+        alreadyExisted++;
+        continue;
+      }
+
+      const k = key(crm.name);
+      const adoptee = adoptable.get(k);
+      if (adoptee) {
+        const row = await prisma.workflowClient.update({
+          where: { id: adoptee.id },
+          data: { clientId: crm.id },
+        });
+        adopted.push({ id: row.id, name: row.name, clientId: row.clientId });
+        adoptable.delete(k);
+        takenNames.set(k, { ...adoptee, clientId: crm.id });
+        linkedCrmIds.add(crm.id);
+        continue;
+      }
+
+      const taken = takenNames.get(k);
+      if (taken) {
+        skipped.push({
+          name: crm.name,
+          reason: taken.isInternal
+            ? 'an internal workspace already uses this name'
+            : 'another workflow client already uses this name',
+        });
+        continue;
+      }
+
+      const row = await prisma.workflowClient.create({
+        data: { name: crm.name.trim(), clientId: crm.id },
+      });
+      created.push({ id: row.id, name: row.name, clientId: row.clientId });
+      takenNames.set(k, { id: row.id, name: row.name, clientId: crm.id, isInternal: false });
+      linkedCrmIds.add(crm.id);
     }
 
-    const created = await prisma.$transaction(
-      toCreate.map(c => prisma.workflowClient.create({
-        data: { name: c.name, clientId: c.id },
-      }))
-    );
-
-    return res.status(201).json({
+    return res.status(created.length > 0 ? 201 : 200).json({
       created: created.length,
-      alreadyExisted: crmClients.length - created.length,
-      items: created.map(c => ({ id: c.id, name: c.name, clientId: c.clientId })),
+      adopted: adopted.length,
+      skipped,
+      alreadyExisted,
+      items: [...created, ...adopted],
     });
   } catch (err) {
     console.error('[backfillClientsFromCrm]', err);
@@ -158,10 +216,18 @@ export async function updateClient(req: AuthRequest, res: Response) {
   const { id } = req.params;
   const { name, clientId } = req.body;
   try {
+    const current = await prisma.workflowClient.findUnique({ where: { id } });
+    if (!current) return res.status(404).json({ error: 'Not found' });
+
+    const nextName = name !== undefined ? String(name).trim() : current.name;
+    const nextCrmId = clientId !== undefined ? clientId : current.clientId;
+    const conflict = await findClientConflict(nextName, nextCrmId, id);
+    if (conflict) return res.status(409).json({ error: conflict });
+
     const client = await prisma.workflowClient.update({
       where: { id },
       data: {
-        ...(name !== undefined && { name }),
+        ...(name !== undefined && { name: nextName }),
         ...(clientId !== undefined && { clientId }),
       },
     });

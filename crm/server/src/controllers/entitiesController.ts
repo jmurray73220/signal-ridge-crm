@@ -9,6 +9,7 @@ import {
   initiativeScope,
   interactionScope,
 } from '../services/clientScope';
+import { findClientConflict } from '../services/workflowClients';
 
 /**
  * For a client login, returns true when the given entity is NOT in the client's
@@ -211,12 +212,20 @@ export async function createEntity(req: AuthRequest, res: Response) {
     // managed in the workflow tool. Soft-link via WorkflowClient.clientId.
     if (entity.entityType === 'Client') {
       try {
-        const existing = await prisma.workflowClient.findFirst({
-          where: { clientId: entity.id },
-        });
-        if (!existing) {
+        // Checking clientId alone never matched here — the entity is brand new,
+        // so nothing can link to it yet. A second CRM client with an existing
+        // name would therefore mint a second workflow client and leave two
+        // identical entries in the "Viewing" switcher. Skip the mirror on any
+        // conflict and leave a breadcrumb; the CRM entity is still created, and
+        // an admin can link or rename it in the workflow tool.
+        const conflict = await findClientConflict(entity.name, entity.id);
+        if (conflict) {
+          console.warn(
+            `[createEntity] skipped WorkflowClient mirror for "${entity.name}" (${entity.id}): ${conflict}`
+          );
+        } else {
           await prisma.workflowClient.create({
-            data: { name: entity.name, clientId: entity.id },
+            data: { name: entity.name.trim(), clientId: entity.id },
           });
         }
       } catch (mirrorErr) {

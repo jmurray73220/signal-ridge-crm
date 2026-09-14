@@ -38,6 +38,10 @@ export async function createClient(name: string, opts?: { clientId?: string; isI
 }
 export interface BackfillResult {
   created: number;
+  /** Existing unlinked rows that had their CRM link filled in, not duplicated. */
+  adopted: number;
+  /** CRM clients left alone because the name is already taken. */
+  skipped: Array<{ name: string; reason: string }>;
   alreadyExisted: number;
   items: Array<{ id: string; name: string; clientId: string | null }>;
 }
