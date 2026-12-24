@@ -43,8 +43,9 @@
   // form's action attribute — no JS interception needed.
 
   // ─── Easter egg ───────────────────────────────────────────────────
-  // Typing "LFG" anywhere (outside a form field) opens the marathon
-  // training tool at /lfg/. Bookmark that URL directly on a phone.
+  // Opens the race-training tool at /lfg/. On a keyboard: type "LFG"
+  // anywhere outside a form field. On a phone: tap the site name in the
+  // header 5 times quickly.
   var typed = '';
   document.addEventListener('keydown', function (e) {
     var t = e.target;
@@ -54,6 +55,29 @@
     typed = (typed + e.key.toLowerCase()).slice(-3);
     if (typed !== 'lfg') return;
     typed = '';
+    openLfg();
+  });
+
+  var brand = document.querySelector('.brand');
+  if (brand) {
+    var taps = 0, tapTimer = null;
+    brand.style.touchAction = 'manipulation'; // no double-tap zoom eating taps
+    brand.addEventListener('click', function (e) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // new-tab clicks behave normally
+      e.preventDefault();
+      clearTimeout(tapTimer);
+      if (++taps >= 5) { taps = 0; return openLfg(); }
+      var href = brand.getAttribute('href') || '/';
+      tapTimer = setTimeout(function () {
+        // A plain tap still does what the link always did, just after a beat.
+        taps = 0;
+        if (location.pathname === href) window.scrollTo({ top: 0, behavior: 'smooth' });
+        else window.location.href = href;
+      }, 450);
+    });
+  }
+
+  function openLfg() {
     var o = document.createElement('div');
     o.setAttribute('aria-hidden', 'true');
     o.textContent = 'LFG';
@@ -63,5 +87,5 @@
     document.body.appendChild(o);
     requestAnimationFrame(function () { o.style.opacity = '1'; o.style.transform = 'scale(1)'; });
     setTimeout(function () { window.location.href = '/lfg/'; }, 700);
-  });
+  }
 })();
