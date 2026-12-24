@@ -24,6 +24,7 @@ import workflowRoutes from './routes/workflow';
 import bubbaRoutes from './routes/bubba';
 import recycleBinRoutes from './routes/recycleBin';
 import botRoutes from './routes/bot';
+import trainingRoutes from './routes/training';
 import { receiveBookmarkPost, bookmarkletSource } from './controllers/bookmarkletController';
 import { requireAuth } from './middleware/auth';
 import { errorHandler } from './middleware/errorHandler';
@@ -60,6 +61,10 @@ app.use(cookieParser());
 
 // Routes
 app.use('/auth', authRoutes);
+// LFG training tool (marketing easter egg) — public read, per-race PIN for
+// writes. Fully separate from CRM accounts.
+// Mounted before the catch-all '/api' router below, which requires CRM auth.
+app.use('/api/training', trainingRoutes);
 app.use('/api/contacts', contactsRoutes);
 app.use('/api/entities', entitiesRoutes);
 app.use('/api/initiatives', initiativesRoutes);

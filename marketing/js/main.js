@@ -41,4 +41,27 @@
 
   // Contact form: submission handled directly by Formspree via the
   // form's action attribute — no JS interception needed.
+
+  // ─── Easter egg ───────────────────────────────────────────────────
+  // Typing "LFG" anywhere (outside a form field) opens the marathon
+  // training tool at /lfg/. Bookmark that URL directly on a phone.
+  var typed = '';
+  document.addEventListener('keydown', function (e) {
+    var t = e.target;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (!e.key || e.key.length !== 1) return;
+    typed = (typed + e.key.toLowerCase()).slice(-3);
+    if (typed !== 'lfg') return;
+    typed = '';
+    var o = document.createElement('div');
+    o.setAttribute('aria-hidden', 'true');
+    o.textContent = 'LFG';
+    o.style.cssText = 'position:fixed;inset:0;z-index:9999;display:grid;place-items:center;' +
+      'background:#0a1628;color:#e0b760;font:italic 900 clamp(80px,24vw,220px)/1 Inter,sans-serif;' +
+      'letter-spacing:-0.05em;opacity:0;transform:scale(1.4);transition:opacity .35s ease,transform .5s cubic-bezier(.2,.8,.2,1)';
+    document.body.appendChild(o);
+    requestAnimationFrame(function () { o.style.opacity = '1'; o.style.transform = 'scale(1)'; });
+    setTimeout(function () { window.location.href = '/lfg/'; }, 700);
+  });
 })();

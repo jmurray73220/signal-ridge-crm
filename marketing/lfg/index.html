@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>LFG · Race Training</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#0a1628" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LFG" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a1628'/%3E%3Ctext x='32' y='42' font-family='Arial Black,Arial' font-weight='900' font-size='26' text-anchor='middle' fill='%23e0b760'%3ELFG%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/lfg/lfg.css" />
+</head>
+<body>
+  <header class="top">
+    <a class="top-brand" href="/lfg/" data-home title="All races">
+      <span class="top-mark">LFG</span>
+      <span class="top-sub" data-top-sub>All races</span>
+    </a>
+    <button class="lock" type="button" data-lock aria-label="Unlock editing" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path data-shackle d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>
+      <span data-lock-label>View only</span>
+    </button>
+  </header>
+
+  <main class="app" data-app>
+    <!-- All races -->
+    <div class="view" data-view-list hidden>
+      <section class="list-head">
+        <h1>Pick a race</h1>
+        <p>Follow anyone’s build, or start your own. Each race has its own PIN.</p>
+      </section>
+      <button class="new-race" type="button" data-new-race>
+        <span class="new-race-plus" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>
+        <span><b>New race</b><small>Set it up, pick a PIN, build a plan</small></span>
+      </button>
+      <ul class="race-list" data-race-list></ul>
+      <div data-race-past></div>
+    </div>
+
+    <!-- One race -->
+    <div class="view" data-view-race hidden>
+      <section class="banner" data-banner></section>
+      <section class="hero" data-hero aria-live="polite"></section>
+      <section class="card today" data-today></section>
+
+      <section class="block" aria-labelledby="week-title">
+        <div class="block-head">
+          <button class="nav-btn" type="button" data-week-prev aria-label="Previous week">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <div class="block-title">
+            <h2 id="week-title" data-week-title>This week</h2>
+            <p data-week-range></p>
+          </div>
+          <button class="nav-btn" type="button" data-week-next aria-label="Next week">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+        <div class="week-sum" data-week-sum></div>
+        <ol class="days" data-days></ol>
+      </section>
+
+      <section class="block" aria-labelledby="build-title">
+        <div class="block-head plain">
+          <div class="block-title">
+            <h2 id="build-title">The build</h2>
+            <p>Weekly miles, planned vs. run. Tap a week.</p>
+          </div>
+          <button class="btn ghost small" type="button" data-open-builder>Plan builder</button>
+        </div>
+        <div class="chart" data-chart></div>
+        <div class="stats" data-stats></div>
+      </section>
+    </div>
+
+    <p class="foot">Built for the long run. <a href="/">Signal Ridge Strategies</a></p>
+  </main>
+
+  <div class="loading" data-loading>
+    <span class="top-mark">LFG</span>
+  </div>
+
+  <!-- Sheet (day, race settings, new race, builder) -->
+  <div class="scrim" data-sheet-scrim hidden></div>
+  <div class="sheet" data-sheet role="dialog" aria-modal="true" aria-labelledby="sheet-title" hidden>
+    <div class="sheet-grip" aria-hidden="true"></div>
+    <div class="sheet-body" data-sheet-body></div>
+  </div>
+
+  <!-- PIN pad -->
+  <div class="scrim" data-pad-scrim hidden></div>
+  <div class="pad" data-pad role="dialog" aria-modal="true" aria-labelledby="pad-title" hidden>
+    <h2 id="pad-title">Enter PIN</h2>
+    <p class="pad-hint" data-pad-hint></p>
+    <form class="pad-digits" data-pad-form autocomplete="off">
+      <input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 1" autocomplete="one-time-code" />
+      <input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 2" />
+      <input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 3" />
+      <input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 4" />
+      <input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 5" />
+      <input inputmode="numeric" pattern="[0-9]*" maxlength="1" aria-label="Digit 6" />
+    </form>
+    <button class="btn ghost small" type="button" data-pad-cancel>Cancel</button>
+  </div>
+
+  <div class="toast" data-toast role="status" aria-live="polite" hidden></div>
+
+  <script src="/lfg/builder.js"></script>
+  <script src="/lfg/lfg.js"></script>
+</body>
+</html>

@@ -16,7 +16,7 @@ model User {
   passwordHash       String
   firstName          String
   lastName           String
-  role               String?         // UserRole: Admin | Editor | Viewer | null (workflow-only user)
+  role               String? // UserRole: Admin | Editor | Viewer | null (workflow-only user)
   workflowRole       String? // WorkflowRole: WorkflowAdmin | WorkflowEditor | WorkflowViewer
   workflowClientId   String?
   workflowClient     WorkflowClient? @relation("WorkflowClientUsers", fields: [workflowClientId], references: [id])
@@ -82,24 +82,24 @@ model ApiKey {
 }
 
 model Contact {
-  id          String  @id @default(uuid())
-  firstName   String
-  lastName    String
-  rank        String?
-  title       String?
-  email       String?
-  officePhone String?
-  cell        String?
-  linkedIn    String?
-  website     String?
-  bio         String?
-  tags        String  @default("[]") // JSON array stored as string in SQLite
+  id              String  @id @default(uuid())
+  firstName       String
+  lastName        String
+  rank            String?
+  title           String?
+  email           String?
+  officePhone     String?
+  cell            String?
+  linkedIn        String?
+  website         String?
+  bio             String?
+  tags            String  @default("[]") // JSON array stored as string in SQLite
   // Issue portfolios — only meaningful for committee staff (entity name
   // contains "committee"). Free-form list with a seed bank exposed via
   // /api/contacts/issue-portfolios; new portfolios just get added by name.
-  issuePortfolios String @default("[]")
-  entityId    String?
-  entity      Entity? @relation(fields: [entityId], references: [id])
+  issuePortfolios String  @default("[]")
+  entityId        String?
+  entity          Entity? @relation(fields: [entityId], references: [id])
 
   // Soft delete
   deletedAt       DateTime?
@@ -160,15 +160,15 @@ model Entity {
   createdBy       User?   @relation("EntityCreatedBy", fields: [createdByUserId], references: [id])
   updatedBy       User?   @relation("EntityUpdatedBy", fields: [updatedByUserId], references: [id])
 
-  contacts        Contact[]
-  pendingEmails   GmailPendingEmail[]
-  initiatives     Initiative[]        @relation("PrimaryEntity")
-  initiativeLinks InitiativeEntity[]
-  interactions    Interaction[]
-  tasks           Task[]
-  reminders       Reminder[]
-  briefingDocsAsOffice BriefingDocument[] @relation("BriefingDocsOffice")
-  briefingDocsAsClient BriefingDocument[] @relation("BriefingDocsClient")
+  contacts             Contact[]
+  pendingEmails        GmailPendingEmail[]
+  initiatives          Initiative[]        @relation("PrimaryEntity")
+  initiativeLinks      InitiativeEntity[]
+  interactions         Interaction[]
+  tasks                Task[]
+  reminders            Reminder[]
+  briefingDocsAsOffice BriefingDocument[]  @relation("BriefingDocsOffice")
+  briefingDocsAsClient BriefingDocument[]  @relation("BriefingDocsClient")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -265,9 +265,9 @@ model InteractionAttachment {
   interaction      Interaction @relation(fields: [interactionId], references: [id], onDelete: Cascade)
   filename         String
   mimeType         String
-  fileData         String      // Base64-encoded original file (so it can be downloaded back)
-  extractedText    String      // Extracted text for search / AI use; empty for non-text formats
-  source           String?     // Free-form: "gemini" | "otter" | "manual" | "bubba" | etc.
+  fileData         String // Base64-encoded original file (so it can be downloaded back)
+  extractedText    String // Extracted text for search / AI use; empty for non-text formats
+  source           String? // Free-form: "gemini" | "otter" | "manual" | "bubba" | etc.
   uploadedAt       DateTime    @default(now())
   uploadedByUserId String?
 
@@ -420,22 +420,22 @@ model GmailPendingEmail {
 // ─── Briefing Documents (uploaded reference briefings for AI generation) ────
 
 model BriefingDocument {
-  id              String   @id @default(uuid())
+  id               String      @id @default(uuid())
   // Office the meeting was held at (this is where the upload UI lives).
-  officeId        String
-  office          Entity   @relation("BriefingDocsOffice", fields: [officeId], references: [id], onDelete: Cascade)
+  officeId         String
+  office           Entity      @relation("BriefingDocsOffice", fields: [officeId], references: [id], onDelete: Cascade)
   // The client the briefing was prepared for. Drives retrieval at generation time.
-  clientId        String
-  client          Entity   @relation("BriefingDocsClient", fields: [clientId], references: [id], onDelete: Cascade)
+  clientId         String
+  client           Entity      @relation("BriefingDocsClient", fields: [clientId], references: [id], onDelete: Cascade)
   // Optional initiative this briefing was associated with.
-  initiativeId    String?
-  initiative      Initiative? @relation(fields: [initiativeId], references: [id], onDelete: SetNull)
-  filename        String
-  mimeType        String
-  extractedText   String   // Full text extracted at upload time
-  tags            String   @default("[]") // JSON array of free-text tags
-  meetingDate     DateTime?
-  uploadedAt      DateTime @default(now())
+  initiativeId     String?
+  initiative       Initiative? @relation(fields: [initiativeId], references: [id], onDelete: SetNull)
+  filename         String
+  mimeType         String
+  extractedText    String // Full text extracted at upload time
+  tags             String      @default("[]") // JSON array of free-text tags
+  meetingDate      DateTime?
+  uploadedAt       DateTime    @default(now())
   uploadedByUserId String?
 
   @@index([clientId])
@@ -488,17 +488,17 @@ model ReportTemplate {
 // ─── Workflow ────────────────────────────────────────────────────────────────
 
 model WorkflowClient {
-  id        String   @id @default(uuid())
-  name      String
+  id         String   @id @default(uuid())
+  name       String
   // Unique so a CRM client can never map to two workflow clients. Postgres
   // treats NULLs as distinct, so internal workspaces (clientId=null) are
   // unaffected and can still share the column.
-  clientId  String? @unique // Links to CRM Entity.id (soft reference; not FK to avoid coupling)
+  clientId   String?  @unique // Links to CRM Entity.id (soft reference; not FK to avoid coupling)
   // When true this is an internal Signal Ridge workspace (no CRM client),
   // not a customer engagement. UI groups these separately and the
   // AddClient flow lets internal entries be created without a CRM link.
-  isInternal Boolean @default(false)
-  createdAt DateTime @default(now())
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
 
   tracks    WorkflowTrack[]
   sows      WorkflowSOW[]
@@ -515,13 +515,13 @@ model WorkflowDocument {
   id               String         @id @default(uuid())
   workflowClientId String
   workflowClient   WorkflowClient @relation(fields: [workflowClientId], references: [id], onDelete: Cascade)
-  filename         String         // display name (defaults to the uploaded file's name; editable)
+  filename         String // display name (defaults to the uploaded file's name; editable)
   description      String?
   mimeType         String
-  fileData         String         // Base64-encoded original file
+  fileData         String // Base64-encoded original file
   sizeBytes        Int            @default(0)
   uploadedByUserId String?
-  uploadedByName   String?        // denormalized uploader name for display
+  uploadedByName   String? // denormalized uploader name for display
   uploadedAt       DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -548,14 +548,14 @@ model WorkflowTrack {
   isContractOpportunity Boolean   @default(false)
   opportunityUrl        String?
   solicitationNumber    String?
-  vehicleType           String?   // SBIR-PhI | SBIR-PhII | STTR | OTA | BAA | CSO | RFP | IDIQ-TO | Grant | Other
-  issuingAgency         String?   // e.g. "USSOCOM SOF AT&L", "AFRL/RIGA"
+  vehicleType           String? // SBIR-PhI | SBIR-PhII | STTR | OTA | BAA | CSO | RFP | IDIQ-TO | Grant | Other
+  issuingAgency         String? // e.g. "USSOCOM SOF AT&L", "AFRL/RIGA"
   questionsDueDate      DateTime?
   proposalDueDate       DateTime?
   periodOfPerformance   String?
   fundingCeiling        String?
   fundingFloor          String?
-  fundingAuthority      String?   // e.g. "10 U.S.C. 4022 and 4023"
+  fundingAuthority      String? // e.g. "10 U.S.C. 4022 and 4023"
   eligibility           String?
   submissionFormat      String?
   objective             String?
@@ -564,7 +564,7 @@ model WorkflowTrack {
   focusAreasConfirmedAt DateTime? // null = user hasn't yet picked. set = user confirmed; UI hides non-targeted areas.
   pointsOfContact       String    @default("[]") // JSON: [{name, role, email}]
   additionalSections    String    @default("[]") // JSON: [{heading, content}] — catch-all
-  aiExtractionStatus    String?   // pending | ok | partial | blocked | failed
+  aiExtractionStatus    String? // pending | ok | partial | blocked | failed
   aiExtractedAt         DateTime?
 
   // Mirror into CRM Initiative (soft link — not FK so the workflow tool stays
@@ -585,27 +585,27 @@ model WorkflowTrack {
 }
 
 model WorkflowPhase {
-  id          String        @id @default(uuid())
-  trackId     String
-  track       WorkflowTrack @relation(fields: [trackId], references: [id], onDelete: Cascade)
-  title       String
-  description String?
-  budget      String?
-  timeframe   String?
-  status      String        @default("NotStarted") // NotStarted | InProgress | Completed | Blocked
+  id                String        @id @default(uuid())
+  trackId           String
+  track             WorkflowTrack @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  title             String
+  description       String?
+  budget            String?
+  timeframe         String?
+  status            String        @default("NotStarted") // NotStarted | InProgress | Completed | Blocked
   // When true, the user has explicitly set status; auto-derive from milestones is skipped.
-  statusManuallySet Boolean @default(false)
+  statusManuallySet Boolean       @default(false)
   // Single free-form assignee — display name pulled from the client's
   // CRM contacts + active users (see listAssignees). Mirrors the existing
   // assignedTo on WorkflowActionItem.
-  assignedTo  String?
-  sortOrder   Int           @default(0)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  assignedTo        String?
+  sortOrder         Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   // Creator (who entered this phase). Nullable for rows created before tracking.
   createdByUserId String?
-  createdBy       User?     @relation("WorkflowPhaseCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy       User?   @relation("WorkflowPhaseCreatedBy", fields: [createdByUserId], references: [id])
 
   milestones  WorkflowMilestone[]
   attachments PhaseAttachment[]
@@ -618,7 +618,7 @@ model PhaseAttachment {
   phase            WorkflowPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   filename         String
   mimeType         String
-  fileData         String        // Base64-encoded original file
+  fileData         String // Base64-encoded original file
   uploadedAt       DateTime      @default(now())
   uploadedByUserId String?
 
@@ -626,37 +626,37 @@ model PhaseAttachment {
 }
 
 model PhaseLink {
-  id        String        @id @default(uuid())
-  phaseId   String
-  phase     WorkflowPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
-  url       String
-  label     String?       // optional display name; falls back to URL hostname
-  createdAt DateTime      @default(now())
+  id              String        @id @default(uuid())
+  phaseId         String
+  phase           WorkflowPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  url             String
+  label           String? // optional display name; falls back to URL hostname
+  createdAt       DateTime      @default(now())
   createdByUserId String?
 
   @@index([phaseId])
 }
 
 model WorkflowMilestone {
-  id          String        @id @default(uuid())
-  phaseId     String
-  phase       WorkflowPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
-  title       String
-  description String?
-  dueDate     DateTime?
-  status      String        @default("NotStarted") // NotStarted | InProgress | Completed | Blocked
+  id                String        @id @default(uuid())
+  phaseId           String
+  phase             WorkflowPhase @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  title             String
+  description       String?
+  dueDate           DateTime?
+  status            String        @default("NotStarted") // NotStarted | InProgress | Completed | Blocked
   // When true, the user has explicitly set status; auto-derive from action items is skipped.
-  statusManuallySet Boolean @default(false)
+  statusManuallySet Boolean       @default(false)
   // Single free-form assignee — same pattern as WorkflowPhase / WorkflowActionItem.
-  assignedTo  String?
-  completedAt DateTime?
-  sortOrder   Int           @default(0)
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
+  assignedTo        String?
+  completedAt       DateTime?
+  sortOrder         Int           @default(0)
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
   // Creator (who entered this step). Nullable for rows created before tracking.
   createdByUserId String?
-  createdBy       User?     @relation("WorkflowMilestoneCreatedBy", fields: [createdByUserId], references: [id])
+  createdBy       User?   @relation("WorkflowMilestoneCreatedBy", fields: [createdByUserId], references: [id])
 
   actionItems WorkflowActionItem[]
 }
@@ -759,7 +759,7 @@ model BookmarkCapture {
   id         String    @id @default(uuid())
   userId     String
   pageUrl    String
-  pageText   String    // Scraped innerText from the foreign tab — capped at ~200KB
+  pageText   String // Scraped innerText from the foreign tab — capped at ~200KB
   capturedAt DateTime  @default(now())
   consumedAt DateTime? // Set when the SPA picks it up and creates a track
 
@@ -777,4 +777,15 @@ model WorkflowComment {
 
   createdByUserId String?
   createdBy       User?   @relation("WorkflowCommentCreatedBy", fields: [createdByUserId], references: [id])
+}
+
+// ─── LFG training tool (marketing-site easter egg, /lfg/) ───────────────────
+// Deliberately standalone: no relation to CRM models and no CRM auth (its own
+// PIN). The tool's whole state is one small JSON document (key "state"), plus
+// one row per race logo (key "logo:<raceId>"). See src/services/lfg*.ts.
+
+model LfgDocument {
+  key       String   @id
+  data      Json
+  updatedAt DateTime @updatedAt
 }
