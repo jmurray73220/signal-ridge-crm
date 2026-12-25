@@ -587,6 +587,8 @@ textarea.inp { min-height: 76px; resize: vertical; line-height: 1.45; }
   background: var(--bg);
   caret-color: var(--gold);
   transition: border-color 0.15s, box-shadow 0.15s;
+  -webkit-text-security: disc; /* dots, but keeps the number keypad */
+  text-security: disc;
 }
 .pad-digits input:focus { outline: none; border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold-dim); }
 .pad-digits.shake { animation: shake 0.4s; }

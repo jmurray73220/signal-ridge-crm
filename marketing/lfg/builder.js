@@ -280,7 +280,7 @@
     if (!(o.peakMiles > 0)) errors.push('Enter a peak weekly mileage.');
     if (!o.runDays.length) errors.push('Pick at least one run day.');
     if (inc < 0 || inc > 0.5) errors.push('Weekly increase should be between 0% and 50%.');
-    if (o.goalSec !== null && o.goalSec !== undefined && !(o.goalSec > 0)) errors.push('Goal time should look like 3:05:00 (or 45:00 for shorter races).');
+    if (o.goalSec !== null && o.goalSec !== undefined && !(o.goalSec > 0)) errors.push('Goal time should look like 03:05:00 (hours:minutes:seconds).');
     o.pace = window.LFGWorkouts && o.goalSec > 0 ? window.LFGWorkouts.paces(o.goalSec, ctx.race.distance) : null;
     if (o.goalSec > 0 && !o.pace) errors.push('That goal time doesn’t look right for this distance.');
     if (errors.length) return { errors: errors, warnings: warnings, weeks: [] };
@@ -451,7 +451,7 @@
         '</div>' +
         '<div class="b-goal">' +
           '<div class="field"><label for="b-goal">Goal time <span class="hint">sets workout paces</span></label>' +
-            '<input class="inp" id="b-goal" name="goal" value="' + esc(o.goalSec && W() ? W().fmtTime(o.goalSec) : '') + '" placeholder="' + (ctx.race.distance >= 13 ? 'e.g. 3:05:00' : 'e.g. 24:30') + '" inputmode="numeric" /></div>' +
+            '<input class="inp" id="b-goal" name="goal" value="' + esc(o.goalSec && W() ? W().fmtHMS(o.goalSec) : '') + '" placeholder="00:00:00" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-hms /></div>' +
           '<div class="b-paces" data-b-paces></div>' +
         '</div>' +
         '<div class="b-preview" data-b-preview></div>' +

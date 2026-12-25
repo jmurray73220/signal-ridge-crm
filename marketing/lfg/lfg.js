@@ -889,7 +889,7 @@
   function raceFields(r) {
     return '<div class="field"><label for="rn">Race name</label><input class="inp" id="rn" name="name" value="' + esc(r.name || '') + '" placeholder="e.g. Chicago Marathon" maxlength="120" data-autofocus /></div>' +
       '<div class="row2 even"><div class="field"><label for="rr">Runner</label><input class="inp" id="rr" name="runner" value="' + esc(r.runner || '') + '" placeholder="e.g. Jon" maxlength="60" autocomplete="given-name" /></div>' +
-      '<div class="field"><label for="rg">Goal time <span class="hint">optional</span></label><input class="inp" id="rg" name="goal" value="' + esc(goalText(r)) + '" placeholder="e.g. 3:05:00" inputmode="numeric" /></div></div>' +
+      '<div class="field"><label for="rg">Goal time <span class="hint">optional</span></label><input class="inp" id="rg" name="goal" value="' + esc(r.goalSec && window.LFGWorkouts ? window.LFGWorkouts.fmtHMS(r.goalSec) : '') + '" placeholder="00:00:00" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-hms /></div></div>' +
       '<div class="field"><label for="rl">Where <span class="hint">optional</span></label><input class="inp" id="rl" name="location" value="' + esc(r.location || '') + '" placeholder="e.g. Chicago" maxlength="120" /></div>' +
       '<div class="row2 even"><div class="field"><label for="rd">Race day</label><input class="inp" id="rd" type="date" name="raceDate" value="' + esc(r.raceDate || '') + '" /></div>' +
       '<div class="field"><label for="rs">Training starts</label><input class="inp" id="rs" type="date" name="startDate" value="' + esc(r.startDate || '') + '" /></div></div>' +
@@ -912,7 +912,7 @@
   function checkRaceFields(f, form) {
     if (!f.name) return fieldErr(form.name, 'Give the race a name'), false;
     if (!f.runner && !form.hasAttribute('data-race-form')) return fieldErr(form.runner, 'Who’s running it?'), false;
-    if (f.goalSec !== null && !(f.goalSec >= 300)) return fieldErr(form.goal, 'Goal time looks like 3:05:00, or 45:00 for shorter races'), false;
+    if (f.goalSec !== null && !(f.goalSec >= 300)) return fieldErr(form.goal, 'Goal time looks like 03:05:00 (hours:minutes:seconds)'), false;
     if (!f.raceDate) return fieldErr(form.raceDate, 'Pick the race date'), false;
     if (!f.startDate) return fieldErr(form.startDate, 'Pick when training starts'), false;
     if (f.startDate > f.raceDate) return fieldErr(form.startDate, 'Training has to start before race day'), false;

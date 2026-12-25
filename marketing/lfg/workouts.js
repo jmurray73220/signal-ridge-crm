@@ -78,10 +78,50 @@
     if (!s) return null;
     if (!/^\d{1,2}(:\d{1,2}){1,2}$/.test(s)) return NaN;
     var parts = s.split(':').map(Number);
-    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+    if (parts.length === 3) return parts[1] > 59 || parts[2] > 59 ? NaN : parts[0] * 3600 + parts[1] * 60 + parts[2];
     // Two parts: h:mm for half and up ("3:05"), mm:ss for shorter races ("22:30").
     return distance >= 13 ? parts[0] * 3600 + parts[1] * 60 : parts[0] * 60 + parts[1];
   }
+
+  /** Seconds → "hh:mm:ss" (always three parts, for the goal-time box). */
+  function fmtHMS(sec) {
+    if (!(sec > 0)) return '';
+    sec = Math.round(sec);
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return pad2(h) + ':' + pad2(m) + ':' + pad2(s);
+  }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+
+  // Goal-time boxes (input[data-hms]) fill like a stopwatch: digits enter from
+  // the right and the colons stay put, so the number keypad is all you need.
+  // Typing 3 0 5 0 0 gives 03:05:00; backspace drops the last digit.
+  function hmsFromDigits(d) {
+    d = d.replace(/[^0-9]/g, '').replace(/^0+/, '').slice(-6);
+    if (!d) return '';
+    d = ('000000' + d).slice(-6);
+    return d.slice(0, 2) + ':' + d.slice(2, 4) + ':' + d.slice(4);
+  }
+  function setHMS(el, v) {
+    el.value = v;
+    try { el.setSelectionRange(v.length, v.length); } catch (e) { /* not focusable yet */ }
+  }
+  document.addEventListener('keydown', function (e) {
+    var el = e.target;
+    if (!el.matches || !el.matches('input[data-hms]') || e.key !== 'Backspace') return;
+    e.preventDefault();
+    setHMS(el, hmsFromDigits(el.value.replace(/[^0-9]/g, '').slice(0, -1)));
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  }, true);
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (!el.matches || !el.matches('input[data-hms]')) return;
+    var v = hmsFromDigits(el.value);
+    if (v !== el.value) setHMS(el, v);
+  }, true); // capture: mask before the form's own input listeners read it
+  document.addEventListener('focusin', function (e) {
+    var el = e.target;
+    if (el.matches && el.matches('input[data-hms]')) setTimeout(function () { setHMS(el, el.value); }, 0);
+  });
 
   // ─── Steps ──────────────────────────────────────────────────────────
   // A step: { k: 'wu'|'run'|'rec'|'cd', mi, p (sec/mi or null), r (± sec), lbl }
@@ -355,6 +395,7 @@
     parseGoal: parseGoal,
     fmtPace: fmtPace,
     fmtTime: fmtTime,
+    fmtHMS: fmtHMS,
     lib: LIB,
     longRun: longRun,
     rotation: ROTATION,
