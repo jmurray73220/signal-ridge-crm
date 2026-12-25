@@ -31,6 +31,18 @@ export interface Day {
   feel: number | null; // 1–5
   logNotes: string | null;
   loggedAt: string | null;
+  // Structured workout from the plan builder (warm-up, reps, recoveries…).
+  steps?: Step[] | null;
+  // True for workouts the plan builder suggested; cleared once someone edits it.
+  suggested?: boolean;
+}
+
+export interface Step {
+  k: 'wu' | 'run' | 'rec' | 'cd';
+  mi: number;
+  p: number | null; // target pace, seconds per mile
+  r: number;        // ± seconds around the target
+  lbl: string | null;
 }
 
 export type LogoStatus = 'none' | 'searching' | 'found' | 'failed' | 'removed';
@@ -39,6 +51,8 @@ export interface Race {
   id: string;
   pinHash: string | null; // each race has its own PIN; null = not set yet
   name: string;
+  runner?: string | null; // who's running it, so two people can share a race name
+  goalSec?: number | null; // goal finish time; the builder sets paces from it
   location: string | null;
   raceDate: string; // YYYY-MM-DD
   distance: number; // miles
@@ -167,6 +181,7 @@ function seedState(): LfgState {
     id: 'london',
     pinHash: null, // set once at deploy via LFG_SET_PIN (see below)
     name: 'London Marathon',
+    runner: 'Jon',
     location: 'London',
     raceDate: '2027-04-24',
     distance: 26.2,
@@ -188,6 +203,11 @@ async function ensureSeeded(): Promise<void> {
       const existing = await docs.get<LfgState>('state');
       // (Version 1 only ever existed in local dev, so it is simply re-seeded.)
       if (!existing || existing.version !== 2) await docs.set('state', seedState());
+      else {
+        // London predates the runner field.
+        const london = existing.races.find(r => r.id === 'london');
+        if (london && london.runner === undefined) { london.runner = 'Jon'; await docs.set('state', existing); }
+      }
       // Owner-only PIN setter, used to give the seeded London race its PIN at
       // deploy and to reset a forgotten PIN: LFG_SET_PIN=<raceId>:<6 digits>.
       // Set it in Railway, let it boot once, then delete the variable.

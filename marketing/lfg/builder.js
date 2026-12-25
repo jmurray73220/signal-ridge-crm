@@ -9,6 +9,7 @@
   var DOW_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
   function r05(n) { return Math.round(n * 2) / 2; }
+  function W() { return window.LFGWorkouts; }
   function r1(n) { return Math.round(n * 10) / 10; }
   function clamp(n, a, b) { return Math.max(a, Math.min(b, n)); }
 
@@ -44,18 +45,40 @@
       var ago = diffDays(d.date, ctx.today);
       return ago >= 1 && ago <= 7;
     }).reduce(function (a, d) { return a + (d.actualMiles || 0); }, 0);
-    return {
+    var o = {
       startMiles: recent > 0 ? r05(recent) : k.start,
       peakMiles: k.peak,
       increasePct: 10,
+      goalSec: ctx.race.goalSec || null,
       runDays: [1, 2, 3, 5, 6], // Mon and Fri off
       longDay: 6,               // Sunday
-      workoutDay: 2,            // Wednesday (-1 = none)
+      workoutDay: 2,            // Wednesday (-1 = none): speed work
+      tempoDay: -1,             // second workout: progression, alternator, race-pace blocks
       longCap: k.cap,
       cutEvery: 4,              // 0 = no cutbacks
       cutPct: 20,
       taperWeeks: k.taper,      // includes race week
     };
+    o.tempoDay = pickTempoDay(o);
+    return o;
+  }
+
+  /**
+   * A second workout day only for 5+ run days. Prefer a day with rest on both
+   * sides of the other hard days; otherwise the day before the long run, as
+   * in the coached Indy build (Wed speed, Sat tempo, Sun long).
+   */
+  function pickTempoDay(o) {
+    var runs = o.runDays.slice().sort();
+    if (runs.length < 5) return -1;
+    var hard = [o.longDay, o.workoutDay].filter(function (d) { return d >= 0; });
+    var free = runs.filter(function (d) { return hard.indexOf(d) < 0; });
+    var apart = free.filter(function (d) {
+      return hard.every(function (h) { var gap = Math.abs(d - h); return Math.min(gap, 7 - gap) > 1; });
+    });
+    if (apart.length) return apart[0];
+    var before = (o.longDay + 6) % 7;
+    return free.indexOf(before) >= 0 ? before : -1;
   }
 
   function taperFactors(count) {
@@ -109,7 +132,107 @@
         notes[o.workoutDay] = 'Tempo or intervals, warm-up and cool-down included';
       }
     }
-    return { miles: miles, label: label, notes: notes };
+    return { miles: miles, label: label, notes: notes, longDay: longDay };
+  }
+
+  // ─── Workouts ───────────────────────────────────────────────────────
+
+  /** Which phase a build week is in: base (first ~30%), peak (last ~30%), or build. */
+  function phaseOf(i, buildWeeks) {
+    if (buildWeeks < 4) return 'build';
+    var base = Math.max(1, Math.round(buildWeeks * 0.3));
+    var peak = Math.max(2, Math.round(buildWeeks * 0.3));
+    if (i < base) return 'base';
+    if (i >= buildWeeks - peak) return 'peak';
+    return 'build';
+  }
+
+  /**
+   * Turn the week's "Workout" placeholders into real sessions, sized to this
+   * week's miles and the runner's paces, then re-balance easy days so the
+   * week still adds up.
+   * info: { vol, kind: build|cut|taper, phase, progress, turn }
+   */
+  function applyWorkouts(o, shape, info) {
+    var W = window.LFGWorkouts;
+    shape.steps = [null, null, null, null, null, null, null];
+    shape.short = [null, null, null, null, null, null, null];
+    if (!W) return;
+    var ctx = W.contextFor(o.kind, o.pace, info.vol, info.progress);
+    var runs = o.runDays.filter(function (d) { return shape.miles[d] != null; });
+    var hard = [];
+
+    function put(d, res, short) {
+      shape.label[d] = res.title;
+      shape.steps[d] = res.steps || null;
+      shape.notes[d] = W.summarize(res.steps, res.sub);
+      shape.short[d] = short;
+      if (res.steps) shape.miles[d] = r05(W.total(res.steps));
+      hard.push(d);
+    }
+
+    var speedDay = runs.indexOf(o.workoutDay) >= 0 && o.workoutDay !== shape.longDay ? o.workoutDay : -1;
+    var tempoDay = runs.indexOf(o.tempoDay) >= 0 && o.tempoDay !== shape.longDay && o.tempoDay !== speedDay ? o.tempoDay : -1;
+    var R = W.rotation;
+
+    if (speedDay >= 0) {
+      var id;
+      if (info.kind === 'taper') id = 'sharpen';
+      else if (info.kind === 'cut') id = 'hills';
+      else { var list = R.speed[info.phase]; id = list[info.turn % list.length]; }
+      var lighter = info.kind === 'cut' ? W.contextFor(o.kind, o.pace, info.vol, info.progress * 0.4) : ctx;
+      put(speedDay, W.lib[id](shape.miles[speedDay], lighter), 'Speed');
+    }
+    if (tempoDay >= 0) {
+      if (info.kind === 'build') {
+        var tl = R.tempo[info.phase];
+        put(tempoDay, W.lib[tl[info.turn % tl.length]](shape.miles[tempoDay], ctx), 'Tempo');
+      } else {
+        put(tempoDay, W.lib.strides(shape.miles[tempoDay], ctx), 'Strides');
+      }
+    }
+
+    // Long run: marathon and half builds finish some long runs at race pace.
+    var L = shape.longDay;
+    if (L != null && shape.miles[L] != null) {
+      var finish = 0;
+      if (info.kind === 'build' && info.phase !== 'base' && (o.kind === 'marathon' || o.kind === 'half') && info.turn % 2 === 1) {
+        var long = shape.miles[L];
+        finish = o.kind === 'marathon'
+          ? clamp(Math.round(long * (0.15 + 0.25 * info.progress)), 2, 8)
+          : clamp(Math.round(long * 0.25), 2, 4);
+        if (long - finish < 4) finish = 0;
+      }
+      var lr = W.longRun(shape.miles[L], finish, ctx);
+      shape.label[L] = lr.title;
+      shape.steps[L] = lr.steps;
+      shape.notes[L] = lr.sub;
+      shape.short[L] = 'Long';
+    }
+
+    // Strides on one easy day a week (not in the taper).
+    var easy = runs.filter(function (d) { return d !== L && hard.indexOf(d) < 0; });
+    if (info.kind !== 'taper' && easy.length >= 2 && shape.short.indexOf('Strides') < 0) {
+      var sd = easy[easy.length - 1];
+      shape.label[sd] = 'Easy + strides';
+      shape.notes[sd] = '6×20 sec strides at the end';
+      shape.short[sd] = 'Strides';
+      easy = easy.filter(function (d) { return d !== sd; }).concat([sd]);
+    }
+
+    // Re-balance: workouts set their own distance, easy days absorb the rest.
+    var diff = r05(info.vol - shape.miles.reduce(function (a, m) { return a + (m || 0); }, 0));
+    var minEasy = info.vol >= 25 ? 3 : 2;
+    var guard = 0;
+    while (Math.abs(diff) >= 0.5 && easy.length && guard++ < 200) {
+      var moved = false;
+      for (var k = 0; k < easy.length && Math.abs(diff) >= 0.5; k++) {
+        var d = easy[k];
+        if (diff > 0) { shape.miles[d] += 0.5; diff -= 0.5; moved = true; }
+        else if (shape.miles[d] - 0.5 >= minEasy) { shape.miles[d] -= 0.5; diff += 0.5; moved = true; }
+      }
+      if (!moved) break;
+    }
   }
 
   /** Race week: a few short runs, then the race. */
@@ -157,6 +280,9 @@
     if (!(o.peakMiles > 0)) errors.push('Enter a peak weekly mileage.');
     if (!o.runDays.length) errors.push('Pick at least one run day.');
     if (inc < 0 || inc > 0.5) errors.push('Weekly increase should be between 0% and 50%.');
+    if (o.goalSec !== null && o.goalSec !== undefined && !(o.goalSec > 0)) errors.push('Goal time should look like 3:05:00 (or 45:00 for shorter races).');
+    o.pace = window.LFGWorkouts && o.goalSec > 0 ? window.LFGWorkouts.paces(o.goalSec, ctx.race.distance) : null;
+    if (o.goalSec > 0 && !o.pace) errors.push('That goal time doesn’t look right for this distance.');
     if (errors.length) return { errors: errors, warnings: warnings, weeks: [] };
 
     var taper = clamp(o.taperWeeks, 1, n);
@@ -166,6 +292,7 @@
     var peakRef = Math.max(peakHit, o.startMiles);
 
     var weeks = [];
+    var turns = {}; // per-phase count of full build weeks, to rotate workouts
     for (var i = 0; i < n; i++) {
       var wIdx = first + i;
       var days = ctx.days.slice(wIdx * 7, wIdx * 7 + 7);
@@ -174,10 +301,15 @@
         kind = bv.kinds[i];
         vol = r05(bv.vols[i]);
         shape = shapeWeek(o, vol);
+        var phase = phaseOf(i, buildWeeks);
+        var turn = turns[phase] || 0;
+        if (kind === 'build') turns[phase] = turn + 1;
+        applyWorkouts(o, shape, { vol: vol, kind: kind, phase: phase, progress: buildWeeks > 1 ? i / (buildWeeks - 1) : 1, turn: turn });
       } else if (i < n - 1) {
         kind = 'taper';
         vol = r05(peakRef * taperFactors(taper - 1)[i - buildWeeks]);
         shape = shapeWeek(o, vol);
+        applyWorkouts(o, shape, { vol: vol, kind: kind, phase: 'peak', progress: 1, turn: 0 });
       } else {
         kind = 'race';
         shape = shapeRaceWeek(o, ctx, peakRef * 0.25);
@@ -189,7 +321,7 @@
         miles: r1(sum),
         long: kind === 'race' ? null : Math.max.apply(null, shape.miles.map(function (m) { return m || 0; })),
         days: days.map(function (d, k) {
-          return { date: d.date, plannedMiles: shape.miles[k], workout: shape.label[k], notes: shape.notes[k], coachNotes: null };
+          return { date: d.date, plannedMiles: shape.miles[k], workout: shape.label[k], notes: shape.notes[k], coachNotes: null, steps: shape.steps ? shape.steps[k] : null, short: shape.short ? shape.short[k] : null };
         }),
       });
     }
@@ -234,7 +366,9 @@
         if (d.date < ctx.today) return;
         var cur = ctx.byDate[d.date];
         if (cur && cur.actualMiles != null) return;
-        out[d.date] = { plannedMiles: d.plannedMiles, workout: d.workout, notes: d.notes, coachNotes: null };
+        // Workouts the builder picked are suggestions: speed, tempo, strides, fast-finish long runs.
+        var suggested = !!d.steps || (!!d.short && d.short !== 'Long');
+        out[d.date] = { plannedMiles: d.plannedMiles, workout: d.workout, notes: d.notes, coachNotes: null, steps: d.steps || null, suggested: suggested };
         count++;
       });
     });
@@ -273,7 +407,7 @@
     return '<div class="b-week"><div class="b-week-title">Peak week · week ' + (w.index + 1) + '</div><div class="b-week-days">' +
       w.days.map(function (d, k) {
         return '<div class="' + (d.plannedMiles ? '' : 'off') + '"><span>' + DOW[k] + '</span><b>' + (d.plannedMiles || '–') + '</b>' +
-          (d.workout ? '<small>' + esc(d.workout === 'Long run' ? 'Long' : d.workout === 'Workout' ? 'Work' : d.workout) + '</small>' : '<small>&nbsp;</small>') + '</div>';
+          (d.workout ? '<small>' + esc(d.short || (d.workout === 'Long run' ? 'Long' : d.workout === 'Workout' ? 'Work' : d.workout)) + '</small>' : '<small>&nbsp;</small>') + '</div>';
       }).join('') + '</div></div>';
   }
 
@@ -315,6 +449,11 @@
           numField('peakMiles', 'Peak miles/week', o.peakMiles) +
           numField('increasePct', 'Weekly increase', o.increasePct, '%') +
         '</div>' +
+        '<div class="b-goal">' +
+          '<div class="field"><label for="b-goal">Goal time <span class="hint">sets workout paces</span></label>' +
+            '<input class="inp" id="b-goal" name="goal" value="' + esc(o.goalSec && W() ? W().fmtTime(o.goalSec) : '') + '" placeholder="' + (ctx.race.distance >= 13 ? 'e.g. 3:05:00' : 'e.g. 24:30') + '" inputmode="numeric" /></div>' +
+          '<div class="b-paces" data-b-paces></div>' +
+        '</div>' +
         '<div class="b-preview" data-b-preview></div>' +
         '<div class="sect"><div class="sect-title">Week shape</div>' +
           '<div class="field"><span class="lbl">Run days</span>' + dayChips() + '</div>' +
@@ -338,10 +477,12 @@
     function renderShape() {
       if (o.runDays.indexOf(o.longDay) < 0) o.longDay = o.runDays.length ? o.runDays.slice().sort()[o.runDays.length - 1] : 6;
       if (o.workoutDay !== -1 && (o.runDays.indexOf(o.workoutDay) < 0 || o.workoutDay === o.longDay)) o.workoutDay = -1;
+      if (o.tempoDay !== -1 && (o.runDays.indexOf(o.tempoDay) < 0 || o.tempoDay === o.longDay || o.tempoDay === o.workoutDay)) o.tempoDay = -1;
       el.querySelector('[data-b-shape]').innerHTML =
         selectField('longDay', 'Long run day', runDayOptions(false), o.longDay) +
         numField('longCap', 'Long run cap', o.longCap, 'mi') +
-        selectField('workoutDay', 'Workout day', runDayOptions(true).filter(function (op) { return op[0] !== o.longDay; }), o.workoutDay);
+        selectField('workoutDay', 'Speed workout', runDayOptions(true).filter(function (op) { return op[0] !== o.longDay; }), o.workoutDay) +
+        selectField('tempoDay', 'Tempo workout', runDayOptions(true).filter(function (op) { return op[0] !== o.longDay && op[0] !== o.workoutDay; }), o.tempoDay);
     }
 
     function read() {
@@ -352,6 +493,8 @@
       o.longDay = Number(form.longDay.value);
       o.longCap = n('longCap') > 0 ? n('longCap') : 99;
       o.workoutDay = Number(form.workoutDay.value);
+      o.tempoDay = Number(form.tempoDay.value);
+      o.goalSec = W() ? W().parseGoal(form.goal.value, ctx.race.distance) : null;
       o.cutEvery = Number(form.cutEvery.value);
       o.cutPct = clamp(n('cutPct') || 0, 0, 60);
       o.taperWeeks = Number(form.taperWeeks.value);
@@ -366,6 +509,7 @@
       var apply = form.querySelector('[data-b-apply]');
       apply.textContent = ctx.hasPlan ? 'Replace plan' : 'Use this plan';
       apply.disabled = plan.errors.length > 0;
+      renderPaces();
       var box = el.querySelector('[data-b-preview]');
       if (plan.errors.length) {
         box.innerHTML = '<div class="b-msgs">' + plan.errors.map(function (e) { return '<p class="b-msg warn">' + esc(e) + '</p>'; }).join('') + '</div>';
@@ -386,12 +530,28 @@
         '<p class="b-fine">' + (started ? 'Starts with this week. Earlier weeks stay as they are. ' : '') + 'Logged runs are never changed.</p>';
     }
 
+    function renderPaces() {
+      var box = el.querySelector('[data-b-paces]');
+      var p = o.pace;
+      if (!p) {
+        box.innerHTML = '<p class="b-fine">No goal? Workouts use effort (“5K effort”, “marathon effort”) instead of paces.</p>';
+        return;
+      }
+      var f = W().fmtPace;
+      var kind = kindOf(ctx.race.distance);
+      var rows = [['Easy', f(p.E - 15) + '–' + f(p.E + 30)]];
+      if (kind === 'marathon') rows.push(['Marathon', f(p.M)]);
+      rows.push(['Half', f(p.H)], ['Threshold', f(p.T)], ['5K effort', f(p.I)]);
+      if (kind === 'marathon') rows.push(['Yasso 800', f(p.Y / 2)]);
+      box.innerHTML = rows.map(function (r) { return '<span><small>' + r[0] + '</small><b>' + r[1] + '</b></span>'; }).join('');
+    }
+
     renderShape();
     update();
 
     form.addEventListener('input', function (e) { if (e.target.name) update(); });
     form.addEventListener('change', function (e) {
-      if (e.target.name === 'longDay') { o.longDay = Number(e.target.value); renderShape(); }
+      if (e.target.name === 'longDay' || e.target.name === 'workoutDay') { read(); renderShape(); }
       update();
     });
     form.addEventListener('click', function (e) {
@@ -417,7 +577,7 @@
       var out = output(ctx, plan);
       apply.disabled = true;
       apply.textContent = 'Saving…';
-      onApply(out.days, out.count).catch(function () {
+      onApply(out.days, out.count, { goalSec: o.goalSec > 0 ? Math.round(o.goalSec) : null }).catch(function () {
         apply.disabled = false;
         apply.textContent = ctx.hasPlan ? 'Replace plan' : 'Use this plan';
         confirmArmed = false;

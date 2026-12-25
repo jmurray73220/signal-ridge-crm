@@ -284,7 +284,7 @@
     var pct = r.totals.planned ? Math.min(100, (r.totals.run / r.totals.planned) * 100) : 0;
     return '<li><a class="race-card' + (left < 0 ? ' past' : '') + '" href="' + esc(href(r.id)) + '" data-go="' + esc(r.id) + '">' +
       logoMark(r, 'rc-logo') +
-      '<span class="rc-body"><span class="rc-name">' + esc(r.name) + '</span>' +
+      '<span class="rc-body"><span class="rc-name">' + esc(r.name) + (r.runner ? '<span class="rc-runner"> · ' + esc(r.runner) + '</span>' : '') + '</span>' +
         '<span class="rc-meta">' + esc(distanceLabel(r.distance)) + ' · ' + esc(fmtLong(r.raceDate)) + (r.location ? ' · ' + esc(r.location) : '') + '</span>' +
         '<span class="rc-bar"><i style="width:' + pct + '%"></i></span>' +
         '<span class="rc-meta">' + fmtMiles(r.totals.run) + ' of ' + fmtMiles(r.totals.planned) + ' mi run</span>' +
@@ -329,12 +329,44 @@
     }
     $('[data-banner]').innerHTML = logo +
       '<div class="banner-text">' +
-        '<div class="eyebrow">' + esc(distanceLabel(r.distance)) + (r.location ? ' · ' + esc(r.location) : '') + '</div>' +
+        '<div class="eyebrow">' + (r.runner ? '<span class="runner">' + esc(r.runner) + '</span> · ' : '') + esc(distanceLabel(r.distance)) + (r.location ? ' · ' + esc(r.location) : '') + '</div>' +
         '<h1>' + esc(r.name) + '</h1>' +
-        '<p>' + esc(fmtLong(r.raceDate)) + (r.logo.status === 'searching' ? ' · <span class="finding">finding the logo…</span>' : '') + '</p>' +
+        '<p>' + esc(fmtLong(r.raceDate)) + (r.goalSec ? ' · goal <b>' + esc(goalText(r)) + '</b>' : '') + (r.logo.status === 'searching' ? ' · <span class="finding">finding the logo…</span>' : '') + '</p>' +
       '</div>' +
       '<button class="banner-edit" type="button" data-edit-race aria-label="Edit race details">' + ICON_PENCIL + '<span>Edit</span></button>';
   }
+
+  var SUG_NOTE = 'Suggested by the plan builder. Swap it for anything you like.';
+
+  function sugTag(d) { return d.suggested ? ' <span class="sug">Suggested</span>' : ''; }
+
+  function goalText(r) {
+    return r.goalSec && window.LFGWorkouts ? window.LFGWorkouts.fmtTime(r.goalSec) : '';
+  }
+
+  /** Garmin-style step list: warm-up, reps (repeats collapsed), cool-down. */
+  function stepsHtml(steps) {
+    var W = window.LFGWorkouts;
+    if (!steps || !steps.length || !W) return '';
+    function line(st) {
+      var name = { wu: 'Warm up', run: 'Run', rec: 'Recover', cd: 'Cool down' }[st.k];
+      var mi = Math.round(st.mi * 100) / 100;
+      var pace = st.p ? W.fmtPace(st.p) + '/mi' + (st.r ? ' <span>(' + W.fmtPace(st.p - st.r) + '–' + W.fmtPace(st.p + st.r) + ')</span>' : '') : '';
+      // Yasso reps read as an 800 time: "3:20 per 800".
+      if (st.p && st.lbl === 'Yasso pace' && st.mi === 0.5) pace = W.fmtPace(st.p / 2) + ' per 800 <span>(' + W.fmtPace(st.p) + '/mi)</span>';
+      var est = st.p ? '<em>' + W.fmtTime(st.p * st.mi) + '</em>' : '';
+      var what = st.lbl && (st.k === 'run' || !st.p) && st.lbl !== 'Easy' && st.lbl !== 'Jog' ? esc(st.lbl) : '';
+      return '<div class="st st-' + st.k + '"><b>' + name + '</b><span class="st-mi">' + mi + ' mi</span>' +
+        (pace ? '<span class="st-pace">' + pace + '</span>' : '') + est +
+        (what && (!st.p || st.k === 'run') ? '<small>' + what + '</small>' : '') + '</div>';
+    }
+    return '<div class="steps">' + W.groups(steps).map(function (g) {
+      if (g.other) return line(g.other);
+      if (g.n === 1) return line(g.run) + (g.rec ? line(g.rec) : '');
+      return '<div class="st-rep"><span class="st-x">' + g.n + '×</span><div>' + line(g.run) + (g.rec ? line(g.rec) : '') + '</div></div>';
+    }).join('') + '</div>';
+  }
+
 
   function renderHero() {
     var r = race();
@@ -413,7 +445,7 @@
       html += '<div class="today-main"><span class="today-title">' + esc(race().name) + '</span><span class="chip">' + esc(fmtMiles(race().distance)) + ' mi</span></div>';
     } else if (d.plannedMiles != null) {
       html += '<div class="today-main"><span class="today-miles">' + fmtMiles(d.plannedMiles) + '<small>mi</small></span>' +
-        (d.workout ? '<span class="chip">' + esc(d.workout) + '</span>' : '') + '</div>';
+        (d.workout ? '<span class="chip">' + esc(d.workout) + '</span>' : '') + sugTag(d) + '</div>';
     } else {
       html += '<div class="today-main"><span class="today-title">Workout</span>' +
         (d.workout ? '<span class="chip">' + esc(d.workout) + '</span>' : '<span class="chip muted">miles TBD</span>') + '</div>';
@@ -422,6 +454,8 @@
     var notes = '';
     if (d.notes) notes += '<p class="note">' + esc(d.notes) + '</p>';
     if (d.coachNotes) notes += '<p class="coach">' + esc(d.coachNotes) + '</p>';
+    if (d.suggested && !isLogged(d)) notes += '<p class="sug-note">' + SUG_NOTE + '</p>';
+    if (d.steps && d.steps.length && !isLogged(d)) notes += '<details class="steps-wrap"><summary>Workout steps</summary>' + stepsHtml(d.steps) + '</details>';
     if (notes) html += '<div class="today-notes">' + notes + '</div>';
 
     if (isLogged(d)) {
@@ -480,7 +514,7 @@
       if (isRest(d)) cls.push('is-rest');
       return '<li><button type="button" class="' + cls.join(' ') + '" data-open="' + d.date + '">' +
         '<span class="day-date"><span class="day-dow">' + DOW[dt.getDay()] + '</span><span class="day-num">' + dt.getDate() + '</span></span>' +
-        '<span class="day-body"><span class="day-title">' + esc(dayTitle(d)) + '</span>' +
+        '<span class="day-body"><span class="day-title">' + esc(dayTitle(d)) + (isLogged(d) ? '' : sugTag(d)) + '</span>' +
         (daySub(d) && !isRest(d) ? '<span class="day-sub">' + esc(daySub(d)) + '</span>' : '') +
         (isLogged(d) && d.logNotes ? '<span class="day-sub">“' + esc(d.logNotes) + '”</span>' : '') + '</span>' +
         '<span class="day-status">' + right + '</span></button></li>';
@@ -637,8 +671,10 @@
     var html = '<div class="sect"><div class="sect-title">Plan</div><div class="ro-plan">';
     if (isRest(d)) html += '<div class="big">Rest</div>';
     else html += '<div class="big">' + (d.plannedMiles != null ? fmtMiles(d.plannedMiles) + '<small> mi</small>' : 'Workout') + '</div>' +
-      (d.workout ? '<div><span class="chip">' + esc(d.workout) + '</span></div>' : '') +
+      (d.workout ? '<div><span class="chip">' + esc(d.workout) + '</span>' + sugTag(d) + '</div>' : '') +
+      (d.suggested ? '<p class="sug-note">' + SUG_NOTE + '</p>' : '') +
       (d.notes ? '<p class="note">' + esc(d.notes) + '</p>' : '') +
+      stepsHtml(d.steps) +
       (d.coachNotes ? '<p class="coach">' + esc(d.coachNotes) + '</p>' : '');
     html += '</div></div>';
     if (isLogged(d)) {
@@ -682,6 +718,8 @@
           '<div class="field"><label for="wo">Workout</label><input class="inp" id="wo" name="workout" value="' + esc(d.workout || '') + '" placeholder="e.g. 6 x 400" /></div></div>' +
           '<div class="field"><label for="nt">Notes</label><input class="inp" id="nt" name="notes" value="' + esc(d.notes || '') + '" placeholder="e.g. 2 wu 2 cd" /></div>' +
           '<div class="field"><label for="cn">Coach notes</label><textarea class="inp" id="cn" name="coachNotes">' + esc(d.coachNotes || '') + '</textarea></div>' +
+          (d.steps && d.steps.length ? '<div class="field steps-edit"><span class="lbl">Workout steps <span class="hint">from the plan builder</span></span>' + stepsHtml(d.steps) +
+            '<button class="btn ghost small" type="button" data-drop-steps aria-pressed="false">Remove steps</button></div>' : '') +
         '</div></div>' +
       '<div class="sheet-actions">' +
         (isLogged(d) ? '<button class="btn danger small" type="button" data-clear>Clear log</button>' : '') +
@@ -691,7 +729,9 @@
 
   function planSummary(d) {
     if (isRest(d)) return '<p class="note">Rest day</p>';
-    return '<p class="note"><b style="color:var(--text)">' + esc(dayTitle(d)) + '</b>' + (daySub(d) ? ' · ' + esc(daySub(d)) : '') + '</p>' +
+    return '<p class="note"><b style="color:var(--text)">' + esc(dayTitle(d)) + '</b>' + (daySub(d) ? ' · ' + esc(daySub(d)) : '') + sugTag(d) + '</p>' +
+      (d.suggested ? '<p class="sug-note">' + SUG_NOTE + ' Tap “Edit plan” to change it.</p>' : '') +
+      stepsHtml(d.steps) +
       (d.coachNotes ? '<p class="coach">' + esc(d.coachNotes) + '</p>' : '');
   }
 
@@ -735,6 +775,14 @@
       });
     });
 
+    var dropBtn = $('[data-drop-steps]', form);
+    if (dropBtn) dropBtn.addEventListener('click', function () {
+      var on = dropBtn.getAttribute('aria-pressed') !== 'true';
+      dropBtn.setAttribute('aria-pressed', String(on));
+      dropBtn.textContent = on ? 'Steps will be removed · undo' : 'Remove steps';
+      var list = dropBtn.previousElementSibling;
+      if (list) list.style.opacity = on ? '0.35' : '';
+    });
     $('[data-toggle-plan]', form).addEventListener('click', function (e) {
       planOpen = !planOpen;
       $('[data-plan-edit]', form).hidden = !planOpen;
@@ -776,6 +824,8 @@
         var v = p[1].value.trim() || null;
         if (v !== d[p[0]]) patch[p[0]] = v;
       });
+      var drop = $('[data-drop-steps]', form);
+      if (drop && drop.getAttribute('aria-pressed') === 'true') patch.steps = null;
       if (!Object.keys(patch).length) return closeSheet();
       var wasLogged = isLogged(d);
       var btn = $('button[type=submit]', form);
@@ -838,6 +888,8 @@
 
   function raceFields(r) {
     return '<div class="field"><label for="rn">Race name</label><input class="inp" id="rn" name="name" value="' + esc(r.name || '') + '" placeholder="e.g. Chicago Marathon" maxlength="120" data-autofocus /></div>' +
+      '<div class="row2 even"><div class="field"><label for="rr">Runner</label><input class="inp" id="rr" name="runner" value="' + esc(r.runner || '') + '" placeholder="e.g. Jon" maxlength="60" autocomplete="given-name" /></div>' +
+      '<div class="field"><label for="rg">Goal time <span class="hint">optional</span></label><input class="inp" id="rg" name="goal" value="' + esc(goalText(r)) + '" placeholder="e.g. 3:05:00" inputmode="numeric" /></div></div>' +
       '<div class="field"><label for="rl">Where <span class="hint">optional</span></label><input class="inp" id="rl" name="location" value="' + esc(r.location || '') + '" placeholder="e.g. Chicago" maxlength="120" /></div>' +
       '<div class="row2 even"><div class="field"><label for="rd">Race day</label><input class="inp" id="rd" type="date" name="raceDate" value="' + esc(r.raceDate || '') + '" /></div>' +
       '<div class="field"><label for="rs">Training starts</label><input class="inp" id="rs" type="date" name="startDate" value="' + esc(r.startDate || '') + '" /></div></div>' +
@@ -848,6 +900,8 @@
     var dist = num(form.distance.value);
     return {
       name: form.name.value.trim(),
+      runner: form.runner.value.trim() || null,
+      goalSec: window.LFGWorkouts ? window.LFGWorkouts.parseGoal(form.goal.value, dist || 26.2) : null,
       location: form.location.value.trim() || null,
       raceDate: form.raceDate.value,
       startDate: form.startDate.value,
@@ -857,6 +911,8 @@
 
   function checkRaceFields(f, form) {
     if (!f.name) return fieldErr(form.name, 'Give the race a name'), false;
+    if (!f.runner && !form.hasAttribute('data-race-form')) return fieldErr(form.runner, 'Who’s running it?'), false;
+    if (f.goalSec !== null && !(f.goalSec >= 300)) return fieldErr(form.goal, 'Goal time looks like 3:05:00, or 45:00 for shorter races'), false;
     if (!f.raceDate) return fieldErr(form.raceDate, 'Pick the race date'), false;
     if (!f.startDate) return fieldErr(form.startDate, 'Pick when training starts'), false;
     if (f.startDate > f.raceDate) return fieldErr(form.startDate, 'Training has to start before race day'), false;
@@ -1040,8 +1096,8 @@
     $('[data-sheet-body]').innerHTML = sheetHead('Plan builder', r.name + ' · ' + fmtLong(r.raceDate)) + '<div data-builder-mount></div>';
     window.LFGBuilder.mount($('[data-builder-mount]'), {
       race: r, days: state.days, byDate: state.byDate, today: state.today, hasPlan: hasPlan(),
-    }, function (days, count) {
-      return raceWrite('/plan', { method: 'PUT', body: { days: days } }).then(function (res) {
+    }, function (days, count, extra) {
+      return raceWrite('/plan', { method: 'PUT', body: { days: days, goalSec: extra ? extra.goalSec : undefined } }).then(function (res) {
         setRace(res.race);
         closeSheet();
         renderRace();

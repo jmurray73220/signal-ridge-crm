@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import {
   docs, readState, mutate, findRace, planRange, mondayOf, blankDay, isLogged, isDate, newId,
-  Day, Race, LogoDoc,
+  Day, Race, LogoDoc, Step,
 } from '../services/trainingStore';
 import { startLogoSearch, needsAutoSearch } from '../services/lfgLogo';
 
@@ -127,7 +127,7 @@ function recordMiss(req: Request, raceId: string) {
 
 // ─── Validation ───────────────────────────────────────────────────────────────
 
-type PlanFields = Pick<Day, 'plannedMiles' | 'workout' | 'notes' | 'coachNotes'>;
+type PlanFields = Pick<Day, 'plannedMiles' | 'workout' | 'notes' | 'coachNotes' | 'steps'>;
 type LogFields = Pick<Day, 'actualMiles' | 'durationSec' | 'feel' | 'logNotes'>;
 
 function miles(v: unknown, field: string): number | null {
@@ -143,8 +143,35 @@ function text(v: unknown, field: string, max = 2000): string | null {
   return v.trim().slice(0, max) || null;
 }
 
+const STEP_KINDS = ['wu', 'run', 'rec', 'cd'];
+
+function steps(v: unknown): Step[] | null {
+  if (v === null || v === undefined) return null;
+  if (!Array.isArray(v) || v.length > 80) throw new HttpError(400, 'steps must be a list of up to 80 steps');
+  return v.map((s: any) => {
+    if (!s || typeof s !== 'object' || !STEP_KINDS.includes(s.k)) throw new HttpError(400, 'Bad workout step');
+    const mi = Number(s.mi);
+    if (!Number.isFinite(mi) || mi <= 0 || mi > 50) throw new HttpError(400, 'Step distance out of range');
+    let p: number | null = null;
+    if (s.p !== null && s.p !== undefined) {
+      p = Math.round(Number(s.p));
+      if (!Number.isFinite(p) || p < 120 || p > 1800) throw new HttpError(400, 'Step pace out of range');
+    }
+    const r = Math.round(Number(s.r) || 0);
+    return { k: s.k, mi: Math.round(mi * 100) / 100, p, r: Math.max(0, Math.min(60, r)), lbl: text(s.lbl, 'step label', 80) };
+  });
+}
+
+function goalSec(v: unknown): number | null {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < 300 || n > 24 * 3600) throw new HttpError(400, 'Goal time out of range');
+  return n;
+}
+
 function parseDayPatch(body: any): Partial<PlanFields & LogFields> {
   const out: Partial<PlanFields & LogFields> = {};
+  if ('steps' in body) out.steps = steps(body.steps);
   if ('plannedMiles' in body) out.plannedMiles = miles(body.plannedMiles, 'plannedMiles');
   if ('actualMiles' in body) out.actualMiles = miles(body.actualMiles, 'actualMiles');
   for (const k of ['workout', 'notes', 'coachNotes', 'logNotes'] as const) {
@@ -168,11 +195,14 @@ function parseDayPatch(body: any): Partial<PlanFields & LogFields> {
   return out;
 }
 
-interface RaceFields { name: string; location: string | null; raceDate: string; distance: number; startDate: string }
+interface RaceFields { name: string; runner: string | null; goalSec: number | null; location: string | null; raceDate: string; distance: number; startDate: string }
 
 function parseRaceFields(body: any, base?: Race): RaceFields {
   const name = 'name' in body ? text(body.name, 'name', 120) : base?.name ?? null;
   if (!name) throw new HttpError(400, 'Race name is required');
+  const runner = 'runner' in body ? text(body.runner, 'runner', 60) : base?.runner ?? null;
+  if (!base && !runner) throw new HttpError(400, 'Who’s running it?');
+  const goal = 'goalSec' in body ? goalSec(body.goalSec) : base?.goalSec ?? null;
   const location = 'location' in body ? text(body.location, 'location', 120) : base?.location ?? null;
   const raceDate = 'raceDate' in body ? body.raceDate : base?.raceDate;
   if (!isDate(raceDate)) throw new HttpError(400, 'Race date is required');
@@ -182,7 +212,7 @@ function parseRaceFields(body: any, base?: Race): RaceFields {
   if (!distance) throw new HttpError(400, 'Race distance is required');
   if (mondayOf(startDate) > raceDate) throw new HttpError(400, 'Training has to start before race day');
   if (planRange(startDate, raceDate).length > MAX_WEEKS * 7) throw new HttpError(400, `Plans are limited to ${MAX_WEEKS} weeks`);
-  return { name, location, raceDate, distance, startDate: mondayOf(startDate) };
+  return { name, runner, goalSec: goal, location, raceDate, distance, startDate: mondayOf(startDate) };
 }
 
 /** Give a race exactly the days in its range, keeping existing data. */
@@ -374,6 +404,8 @@ router.patch('/races/:id/days/:date', requireEdit, wrap(async (req, res) => {
       const d = race.days.find(x => x.date === req.params.date);
       if (!d) throw new HttpError(404, 'That day isn’t in the plan');
       Object.assign(d, patch);
+      // Editing the workout makes it the runner's own, not a suggestion.
+      if ('workout' in patch || 'notes' in patch || 'steps' in patch) d.suggested = false;
       if ('actualMiles' in patch) d.loggedAt = patch.actualMiles == null ? null : d.loggedAt ?? new Date().toISOString();
       if (d.actualMiles == null) { d.durationSec = null; d.feel = null; }
       return d;
@@ -387,8 +419,10 @@ router.put('/races/:id/plan', requireEdit, wrap(async (req, res) => {
   try {
     const incoming = req.body?.days;
     if (!incoming || typeof incoming !== 'object') throw new HttpError(400, 'days is required');
+    const goal = 'goalSec' in (req.body || {}) ? goalSec(req.body.goalSec) : undefined;
     const result = await mutate(s => {
       const race = findRace(s, req.params.id)!;
+      if (goal !== undefined) race.goalSec = goal;
       let applied = 0, skipped = 0;
       for (const d of race.days) {
         const p = incoming[d.date];
@@ -398,6 +432,8 @@ router.put('/races/:id/plan', requireEdit, wrap(async (req, res) => {
         d.workout = text(p.workout, 'workout');
         d.notes = text(p.notes, 'notes');
         d.coachNotes = text(p.coachNotes, 'coachNotes');
+        d.steps = steps(p.steps);
+        d.suggested = p.suggested === true && !!d.workout;
         applied++;
       }
       return { applied, skipped };
